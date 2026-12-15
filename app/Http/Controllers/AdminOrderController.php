@@ -10,11 +10,25 @@ use App\Services\FefoStockService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 use RuntimeException;
 
 class AdminOrderController extends Controller
 {
+    public const ACTION_VALID = 'valid';
+    public const ACTION_INVALID = 'tidak_valid';
+    public const ACTION_SHIP = 'kirim';
+    public const ACTION_COMPLETE = 'selesai';
+    public const ACTION_CANCEL = 'batal';
+
+    public const ACTIONS = [
+        self::ACTION_VALID,
+        self::ACTION_INVALID,
+        self::ACTION_SHIP,
+        self::ACTION_COMPLETE,
+        self::ACTION_CANCEL,
+    ];
     public function index(Request $r): View
     {
         $allModels = Pesanan::query()
@@ -57,7 +71,7 @@ class AdminOrderController extends Controller
     public function update(Request $r, string $number, FefoStockService $fefo): RedirectResponse
     {
         $data = $r->validate([
-            'aksi' => ['required', 'in:valid,tidak_valid,kirim,selesai,batal'],
+            'aksi' => ['required', Rule::in(self::ACTIONS)],
         ]);
 
         $aksi = $data['aksi'];
@@ -76,7 +90,7 @@ class AdminOrderController extends Controller
                 $oldStatus = $pesanan->status;
                 $adminId = auth()->id();
 
-                if ($aksi === 'valid') {
+                if ($aksi === self::ACTION_VALID) {
                     if ($pesanan->status !== Pesanan::STATUS_MENUNGGU) {
                         return ['ok' => false, 'msg' => "Pesanan {$number} tidak dalam status menunggu pembayaran."];
                     }
@@ -98,7 +112,7 @@ class AdminOrderController extends Controller
                     ['pesanan_id' => $pesanan->id],
                     [
                         'jumlah_transfer' => max(1, (float) $pesanan->total_produk),
-                        'metode' => 'Transfer bank',
+                        'metode' => Pembayaran::METHOD_BANK_TRANSFER,
                         'status_verifikasi' => Pembayaran::STATUS_VALID,
                         'catatan_verifikasi' => 'Pembayaran diverifikasi valid oleh admin',
                         'diverifikasi_oleh' => $adminId,
@@ -123,7 +137,7 @@ class AdminOrderController extends Controller
                 return ['ok' => true, 'msg' => "{$number}: Pembayaran diverifikasi"];
             }
 
-            if ($aksi === 'tidak_valid') {
+            if ($aksi === self::ACTION_INVALID) {
                 if ($pesanan->status !== Pesanan::STATUS_MENUNGGU) {
                     return ['ok' => false, 'msg' => "Pesanan {$number} tidak dalam status menunggu pembayaran."];
                 }
@@ -132,7 +146,7 @@ class AdminOrderController extends Controller
                     ['pesanan_id' => $pesanan->id],
                     [
                         'jumlah_transfer' => max(1, (float) $pesanan->total_produk),
-                        'metode' => 'Transfer bank',
+                        'metode' => Pembayaran::METHOD_BANK_TRANSFER,
                         'status_verifikasi' => Pembayaran::STATUS_DITOLAK,
                         'catatan_verifikasi' => 'Bukti transfer ditandai tidak valid oleh admin',
                         'diverifikasi_oleh' => $adminId,
@@ -153,7 +167,7 @@ class AdminOrderController extends Controller
                 return ['ok' => true, 'msg' => "{$number}: Bukti ditandai tidak valid"];
             }
 
-            if ($aksi === 'kirim') {
+            if ($aksi === self::ACTION_SHIP) {
                 if ($pesanan->status !== Pesanan::STATUS_DIBAYAR) {
                     return ['ok' => false, 'msg' => "Pesanan {$number} harus berstatus Dibayar sebelum dikirim."];
                 }
@@ -175,7 +189,7 @@ class AdminOrderController extends Controller
                 return ['ok' => true, 'msg' => "{$number}: Pesanan ditandai dikirim"];
             }
 
-            if ($aksi === 'selesai') {
+            if ($aksi === self::ACTION_COMPLETE) {
                 if ($pesanan->status !== Pesanan::STATUS_DIKIRIM) {
                     return ['ok' => false, 'msg' => "Pesanan {$number} harus berstatus Dikirim sebelum diselesaikan."];
                 }

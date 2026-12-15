@@ -1,4 +1,7 @@
 @extends('layouts.admin')
+@use('App\Http\Controllers\AdminOrderController')
+@use('App\Models\Pembayaran')
+@use('App\Models\Pesanan')
 @use('App\Support\Fmt')
 @section('eyebrow', 'Pesanan pelanggan')
 @section('title', 'Pesanan')
@@ -7,7 +10,14 @@
 @php
     $card = 'rounded-2xl border border-ink/10 bg-white';
     $th = 'px-4 py-3 text-left text-xs font-bold uppercase tracking-wider text-ink/60';
-    $tabs = [[null, 'Semua', $total], ['menunggu', 'Menunggu pembayaran', $counts['menunggu'] ?? 0], ['dibayar', 'Dibayar', $counts['dibayar'] ?? 0], ['dikirim', 'Dikirim', $counts['dikirim'] ?? 0], ['selesai', 'Selesai', $counts['selesai'] ?? 0], ['dibatalkan', 'Dibatalkan', $counts['dibatalkan'] ?? 0]];
+    $tabs = [
+        [null, 'Semua', $total],
+        [Pesanan::KEY_MENUNGGU, Pesanan::STATUS_MENUNGGU, $counts[Pesanan::KEY_MENUNGGU] ?? 0],
+        [Pesanan::KEY_DIBAYAR, Pesanan::STATUS_DIBAYAR, $counts[Pesanan::KEY_DIBAYAR] ?? 0],
+        [Pesanan::KEY_DIKIRIM, Pesanan::STATUS_DIKIRIM, $counts[Pesanan::KEY_DIKIRIM] ?? 0],
+        [Pesanan::KEY_SELESAI, Pesanan::STATUS_SELESAI, $counts[Pesanan::KEY_SELESAI] ?? 0],
+        [Pesanan::KEY_DIBATALKAN, Pesanan::STATUS_DIBATALKAN, $counts[Pesanan::KEY_DIBATALKAN] ?? 0],
+    ];
 @endphp
 
 <nav aria-label="Filter status pesanan" class="-mt-2 mb-6 flex gap-1 overflow-x-auto border-b border-ink/10">
@@ -60,23 +70,23 @@
                 <p class="flex justify-between bg-mint px-3 py-2.5 font-bold"><span>Total produk</span><span class="text-lg font-extrabold">{{ Fmt::rp($s['total']) }}</span></p>
             </div>
 
-            @if ($s['status'] === 'menunggu')
-                <p class="mt-4 text-sm text-ink/80">Verifikasi pembayaran: <strong>{{ $s['payment_status'] === 'Ditolak' ? 'ditandai tidak valid (hubungi pelanggan)' : 'menunggu pemeriksaan bukti di WhatsApp' }}</strong></p>
+            @if ($s['status'] === Pesanan::KEY_MENUNGGU)
+                <p class="mt-4 text-sm text-ink/80">Verifikasi pembayaran: <strong>{{ $s['payment_status'] === Pembayaran::STATUS_DITOLAK ? 'ditandai tidak valid (hubungi pelanggan)' : 'menunggu pemeriksaan bukti di WhatsApp' }}</strong></p>
             @endif
 
             <form method="POST" action="{{ route('admin.orders.update', $s['number']) }}" class="mt-4 space-y-3">
                 @csrf
-                @if ($s['status'] === 'menunggu')
+                @if ($s['status'] === Pesanan::KEY_MENUNGGU)
                     <p class="text-xs font-bold uppercase tracking-wider text-ink/60">Verifikasi pembayaran</p>
-                    <x-button name="aksi" value="valid" class="w-full">Pembayaran valid</x-button>
-                    <x-button variant="outline" name="aksi" value="tidak_valid" class="w-full">Bukti tidak valid</x-button>
-                @elseif ($s['status'] === 'dibayar')
-                    <x-button name="aksi" value="kirim" class="w-full">Tandai dikirim</x-button>
-                @elseif ($s['status'] === 'dikirim')
-                    <x-button name="aksi" value="selesai" class="w-full">Tandai selesai</x-button>
+                    <x-button name="aksi" :value="AdminOrderController::ACTION_VALID" class="w-full">Pembayaran valid</x-button>
+                    <x-button variant="outline" name="aksi" :value="AdminOrderController::ACTION_INVALID" class="w-full">Bukti tidak valid</x-button>
+                @elseif ($s['status'] === Pesanan::KEY_DIBAYAR)
+                    <x-button name="aksi" :value="AdminOrderController::ACTION_SHIP" class="w-full">Tandai dikirim</x-button>
+                @elseif ($s['status'] === Pesanan::KEY_DIKIRIM)
+                    <x-button name="aksi" :value="AdminOrderController::ACTION_COMPLETE" class="w-full">Tandai selesai</x-button>
                 @endif
-                @if (in_array($s['status'], ['menunggu', 'dibayar']))
-                    <x-button variant="danger" name="aksi" value="batal" class="w-full" :data-confirm="'Batalkan pesanan '.$s['number'].'?'">Batalkan pesanan</x-button>
+                @if (in_array($s['status'], [Pesanan::KEY_MENUNGGU, Pesanan::KEY_DIBAYAR], true))
+                    <x-button variant="danger" name="aksi" :value="AdminOrderController::ACTION_CANCEL" class="w-full" :data-confirm="'Batalkan pesanan '.$s['number'].'?'">Batalkan pesanan</x-button>
                 @endif
             </form>
             <x-button variant="wa" :href="'https://wa.me/'.\App\Support\Fmt::waNumber($s['phone'])" target="_blank" rel="noopener" class="mt-3 w-full"><x-icon name="chat" />Hubungi pelanggan lewat WhatsApp</x-button>

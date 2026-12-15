@@ -218,7 +218,7 @@ class ShopController extends Controller
                 Pembayaran::query()->create([
                     'pesanan_id' => $pesanan->id,
                     'jumlah_transfer' => $totalProduk,
-                    'metode' => 'Transfer bank',
+                    'metode' => Pembayaran::METHOD_BANK_TRANSFER,
                     'status_verifikasi' => Pembayaran::STATUS_MENUNGGU,
                 ]);
 
