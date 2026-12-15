@@ -43,11 +43,15 @@
                             <button type="submit" form="remove-{{ $p['id'] }}" aria-label="Hapus {{ $p['name'] }}" class="grid h-11 w-11 place-items-center justify-self-end rounded-lg text-red-700 hover:bg-red-50 sm:order-last">
                                 <x-icon name="close" />
                             </button>
-                            <x-qty :name="'qty['.$p['id'].']'" :value="$item['qty']" :max="min(99, $p['stock'])" :price="$p['price']" :data-id="$p['id']" />
+                            <x-qty :name="'qty['.$p['id'].']'" :value="old('qty.'.$p['id'], $item['qty'])" :max="$p['stock']" :price="$p['price']" :data-id="$p['id']" />
                             <p class="text-right font-bold" data-line="{{ $p['id'] }}">{{ Fmt::rp($item['line']) }}</p>
                         </li>
                     @endforeach
                 </ul>
+                <div class="flex flex-wrap items-center justify-between gap-3 border-t border-ink/10 bg-mint/40 px-4 py-3">
+                    <p class="text-xs text-ink/70">Ubah jumlah di atas lalu simpan jika ingin melanjutkan belanja.</p>
+                    <x-button variant="outline" type="submit" formaction="{{ route('shop.cart.update') }}" formnovalidate>Perbarui keranjang</x-button>
+                </div>
             </div>
 
             {{-- Data pemesan (tanpa login) --}}

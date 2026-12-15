@@ -26,6 +26,12 @@
     @endforeach
 </div>
 
+@if (count($lowStock) === 0 && count($nearExpiry) === 0)
+    <div role="status" class="mt-6 rounded-2xl border border-emerald-200 bg-emerald-50 px-5 py-4 text-sm font-semibold text-emerald-900">
+        Tidak ada peringatan: seluruh stok berada di atas batas minimum dan tidak ada batch yang mendekati kedaluwarsa.
+    </div>
+@endif
+
 <div class="mt-6 grid items-start gap-6 xl:grid-cols-[1fr_320px]">
     <section class="{{ $card }} overflow-hidden">
         <div class="p-5">
@@ -41,14 +47,18 @@
                             <td class="px-4 py-3"><p class="font-bold">{{ $b['product']['name'] }}</p><p class="text-xs text-ink/70">Batch {{ $b['code'] }}</p></td>
                             <td class="px-4 py-3 font-bold">{{ $b['left'] }}</td>
                             <td class="px-4 py-3">{{ Fmt::date($b['expiry']) }}</td>
-                            <td class="px-4 py-3"><x-chip :type="$b['state']['key']">{{ $b['days'] }} hari</x-chip></td>
+                            <td class="px-4 py-3"><x-chip :type="$b['state']['key']">{{ $b['days'] < 0 ? 'Kedaluwarsa' : "{$b['days']} hari" }}</x-chip></td>
                             <td class="px-4 py-3 text-right">
-                                <form method="POST" action="{{ route('admin.stock.priority', $b['code']) }}">
-                                    @csrf
-                                    <x-button :variant="! empty($b['prioritized']) ? 'primary' : 'outline'">
-                                        {{ ! empty($b['prioritized']) ? 'Diprioritaskan' : 'Prioritaskan jual' }}
-                                    </x-button>
-                                </form>
+                                @if ($b['days'] > 0)
+                                    <form method="POST" action="{{ route('admin.stock.priority', $b['code']) }}">
+                                        @csrf
+                                        <x-button :variant="! empty($b['prioritized']) ? 'primary' : 'outline'">
+                                            {{ ! empty($b['prioritized']) ? 'Diprioritaskan' : 'Prioritaskan jual' }}
+                                        </x-button>
+                                    </form>
+                                @else
+                                    <span class="text-xs font-semibold text-red-700">Tidak dijual</span>
+                                @endif
                             </td>
                         </tr>
                     @empty

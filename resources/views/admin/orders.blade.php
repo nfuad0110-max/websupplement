@@ -61,7 +61,7 @@
             </div>
 
             @if ($s['status'] === 'menunggu')
-                <p class="mt-4 text-sm text-ink/80">Bukti transfer: <strong>{{ $s['proof'] ? 'sudah dikirim lewat WhatsApp' : 'belum dikirim' }}</strong></p>
+                <p class="mt-4 text-sm text-ink/80">Verifikasi pembayaran: <strong>{{ $s['payment_status'] === 'Ditolak' ? 'ditandai tidak valid (hubungi pelanggan)' : 'menunggu pemeriksaan bukti di WhatsApp' }}</strong></p>
             @endif
 
             <form method="POST" action="{{ route('admin.orders.update', $s['number']) }}" class="mt-4 space-y-3">

@@ -7,7 +7,7 @@
     $role = $authUser?->role ?? ($role ?? 'admin');
     $nav = $role === 'owner'
         ? [['Rekap penjualan', 'owner.report', 'chart', 'owner.report'], ['Lihat toko', 'shop.catalog', 'cart', 'shop.catalog']]
-        : [['Dashboard', 'admin.dashboard', 'dashboard', 'admin.dashboard'], ['Produk', 'admin.products', 'box', 'admin.products*'], ['Stok masuk', 'admin.stock', 'inbox', 'admin.stock*'], ['Pesanan', 'admin.orders', 'receipt', 'admin.orders*'], ['Rekap penjualan', 'owner.report', 'chart', 'owner.report']];
+        : [['Dashboard', 'admin.dashboard', 'dashboard', 'admin.dashboard'], ['Produk', 'admin.products', 'box', 'admin.products*'], ['Stok masuk', 'admin.stock', 'inbox', 'admin.stock*'], ['Pesanan', 'admin.orders', 'receipt', 'admin.orders*'], ['Rekap penjualan', 'owner.report', 'chart', 'owner.report'], ['Pengaturan', 'admin.settings', 'settings', 'admin.settings*']];
     $user = $role === 'owner'
         ? [$authUser?->name ?? 'Pemilik Usaha', 'Pemilik usaha']
         : [$authUser?->name ?? 'Admin Toko', config('supplemart.name')];
@@ -68,8 +68,20 @@
             <div class="flex flex-wrap gap-2">@yield('actions')</div>
         </div>
 
-        @if (session('status') || session('error'))
-            <div class="mb-6 space-y-2"><x-flash /></div>
+        @if (session('status') || session('error') || $errors->any())
+            <div class="mb-6 space-y-2">
+                <x-flash />
+                @if ($errors->any())
+                    <div role="alert" class="rounded-xl bg-red-100 px-4 py-3 text-sm font-semibold text-red-800">
+                        <p>Periksa kembali isian formulir:</p>
+                        <ul class="mt-1 list-disc pl-5 font-normal">
+                            @foreach ($errors->all() as $err)
+                                <li>{{ $err }}</li>
+                            @endforeach
+                        </ul>
+                    </div>
+                @endif
+            </div>
         @endif
 
         @yield('content')

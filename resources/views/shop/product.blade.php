@@ -50,7 +50,7 @@
                         <div class="flex items-end justify-between gap-4">
                             <div>
                                 <label for="qty" class="text-sm font-bold">Jumlah</label>
-                                <div class="mt-2"><x-qty id="qty" name="qty" :max="min(99, $product['stock'])" :price="$product['price']" data-id="p" /></div>
+                                <div class="mt-2"><x-qty id="qty" name="qty" :max="$product['stock']" :price="$product['price']" data-id="p" /></div>
                             </div>
                             <div class="text-right">
                                 <p class="text-sm text-ink/70">Subtotal</p>

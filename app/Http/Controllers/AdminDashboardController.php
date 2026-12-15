@@ -28,14 +28,12 @@ class AdminDashboardController extends Controller
             ->all();
 
         $nearDays = (int) config('supplemart.near_expiry_days', 90);
-        $today = now()->toDateString();
         $cutoff = now()->addDays($nearDays)->toDateString();
         $prioritizedCodes = $fefo->getPrioritizedCodes();
 
         $nearExpiry = BatchStok::query()
             ->with('produk')
             ->where('sisa', '>', 0)
-            ->whereDate('tanggal_kedaluwarsa', '>', $today)
             ->whereDate('tanggal_kedaluwarsa', '<', $cutoff)
             ->orderBy('tanggal_kedaluwarsa')
             ->orderBy('id')

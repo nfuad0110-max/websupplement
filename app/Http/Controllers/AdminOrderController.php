@@ -11,6 +11,7 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
+use RuntimeException;
 
 class AdminOrderController extends Controller
 {
@@ -61,25 +62,39 @@ class AdminOrderController extends Controller
 
         $aksi = $data['aksi'];
 
-        $result = DB::transaction(function () use ($number, $aksi, $fefo): array {
-            $pesanan = Pesanan::query()
-                ->where('kode_pesanan', $number)
-                ->lockForUpdate()
-                ->first();
+        try {
+            $result = DB::transaction(function () use ($number, $aksi, $fefo): array {
+                $pesanan = Pesanan::query()
+                    ->where('kode_pesanan', $number)
+                    ->lockForUpdate()
+                    ->first();
 
-            if (! $pesanan) {
-                return ['ok' => false, 'msg' => "Pesanan {$number} tidak ditemukan."];
-            }
-
-            $oldStatus = $pesanan->status;
-            $adminId = auth()->id();
-
-            if ($aksi === 'valid') {
-                if ($pesanan->status !== Pesanan::STATUS_MENUNGGU) {
-                    return ['ok' => false, 'msg' => "Pesanan {$number} tidak dalam status menunggu pembayaran."];
+                if (! $pesanan) {
+                    return ['ok' => false, 'msg' => "Pesanan {$number} tidak ditemukan."];
                 }
 
-                Pembayaran::query()->updateOrCreate(
+                $oldStatus = $pesanan->status;
+                $adminId = auth()->id();
+
+                if ($aksi === 'valid') {
+                    if ($pesanan->status !== Pesanan::STATUS_MENUNGGU) {
+                        return ['ok' => false, 'msg' => "Pesanan {$number} tidak dalam status menunggu pembayaran."];
+                    }
+
+                    // Pastikan seluruh item memiliki alokasi stok FEFO (jika belum dialokasikan saat checkout)
+                    $details = $pesanan->details()
+                        ->with(['alokasiStok' => fn ($q) => $q->whereNull('dikembalikan_at')])
+                        ->get();
+
+                    foreach ($details as $detail) {
+                        $alreadyAllocated = (int) $detail->alokasiStok->sum('jumlah');
+                        $missing = (int) $detail->jumlah - $alreadyAllocated;
+                        if ($missing > 0) {
+                            $fefo->allocateAndDeduct($detail, $missing);
+                        }
+                    }
+
+                    Pembayaran::query()->updateOrCreate(
                     ['pesanan_id' => $pesanan->id],
                     [
                         'jumlah_transfer' => max(1, (float) $pesanan->total_produk),
@@ -205,7 +220,10 @@ class AdminOrderController extends Controller
             ]);
 
             return ['ok' => true, 'msg' => "{$number}: Pesanan dibatalkan dan stok dikembalikan"];
-        });
+            });
+        } catch (RuntimeException $e) {
+            return back()->with('error', $e->getMessage());
+        }
 
         return back()->with($result['ok'] ? 'status' : 'error', $result['msg']);
     }

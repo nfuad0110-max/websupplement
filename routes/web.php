@@ -3,6 +3,7 @@
 use App\Http\Controllers\AdminDashboardController;
 use App\Http\Controllers\AdminOrderController;
 use App\Http\Controllers\AdminProductController;
+use App\Http\Controllers\AdminSettingsController;
 use App\Http\Controllers\AdminStockController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\OwnerReportController;
@@ -18,6 +19,7 @@ Route::get('/', [ShopController::class, 'catalog'])->name('shop.catalog');
 Route::get('/produk/{slug}', [ShopController::class, 'product'])->name('shop.product');
 Route::get('/keranjang', [ShopController::class, 'cart'])->name('shop.cart');
 Route::post('/keranjang', [ShopController::class, 'addToCart'])->name('shop.cart.add');
+Route::post('/keranjang/perbarui', [ShopController::class, 'updateCart'])->name('shop.cart.update');
 Route::delete('/keranjang/{id}', [ShopController::class, 'removeFromCart'])->name('shop.cart.remove');
 Route::post('/pesanan', [ShopController::class, 'storeOrder'])->name('shop.order.store');
 Route::get('/pesanan/{number}/bayar', [ShopController::class, 'payment'])->name('shop.payment');
@@ -50,6 +52,9 @@ Route::middleware(['auth', 'role:admin'])->prefix('admin')->group(function (): v
 
     Route::get('/pesanan', [AdminOrderController::class, 'index'])->name('admin.orders');
     Route::post('/pesanan/{number}', [AdminOrderController::class, 'update'])->name('admin.orders.update');
+
+    Route::get('/pengaturan', [AdminSettingsController::class, 'index'])->name('admin.settings');
+    Route::put('/pengaturan', [AdminSettingsController::class, 'update'])->name('admin.settings.update');
 });
 
 /*

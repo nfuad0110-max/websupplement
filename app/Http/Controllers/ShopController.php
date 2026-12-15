@@ -81,7 +81,10 @@ class ShopController extends Controller
     {
         $data = $r->validate([
             'product_id' => ['required', 'integer'],
-            'qty' => ['nullable', 'integer', 'min:1', 'max:99'],
+            'qty' => ['nullable', 'integer', 'min:1'],
+        ], [
+            'qty.integer' => 'Jumlah produk harus berupa angka.',
+            'qty.min' => 'Jumlah produk minimal 1 unit.',
         ]);
 
         $product = Produk::query()
@@ -89,15 +92,38 @@ class ShopController extends Controller
             ->withStockSummary()
             ->findOrFail($data['product_id']);
 
-        if ($product->availableStock() < 1) {
+        $available = $product->availableStock();
+        if ($available < 1) {
             return back()->with('error', "{$product->nama_produk} sedang habis.");
         }
 
-        Cart::add($product->id, (int) ($data['qty'] ?? 1));
+        $requested = (int) ($data['qty'] ?? 1);
+        $currentInCart = Cart::quantityOf($product->id);
+        if ($currentInCart + $requested > $available) {
+            return back()
+                ->withInput()
+                ->with('error', $this->stockLimitMessage($product, $available, $currentInCart));
+        }
+
+        Cart::add($product->id, $requested);
 
         return $r->boolean('buy')
             ? redirect()->route('shop.cart')
             : back()->with('status', "{$product->nama_produk} masuk keranjang.");
+    }
+
+    public function updateCart(Request $r): RedirectResponse
+    {
+        $submitted = (array) $r->input('qty', []);
+        if (! $submitted) {
+            return redirect()->route('shop.cart');
+        }
+
+        if ($error = $this->validateAndSyncCartQuantities($submitted)) {
+            return redirect()->route('shop.cart')->withInput()->with('error', $error);
+        }
+
+        return redirect()->route('shop.cart')->with('status', 'Jumlah produk di keranjang diperbarui.');
     }
 
     public function removeFromCart(int $id): RedirectResponse
@@ -109,8 +135,8 @@ class ShopController extends Controller
 
     public function storeOrder(Request $r, FefoStockService $fefo): RedirectResponse
     {
-        foreach ((array) $r->input('qty', []) as $id => $qty) {
-            Cart::set((int) $id, (int) $qty);
+        if ($error = $this->validateAndSyncCartQuantities((array) $r->input('qty', []))) {
+            return redirect()->route('shop.cart')->withInput()->with('error', $error);
         }
 
         $data = $r->validate([
@@ -254,5 +280,63 @@ class ShopController extends Controller
         ];
 
         return view('shop.payment', compact('order'));
+    }
+
+    /**
+     * Validasi jumlah yang diminta terhadap stok tersedia sebelum menyinkronkan keranjang.
+     *
+     * @param  array<int|string, mixed>  $submittedQty
+     */
+    private function validateAndSyncCartQuantities(array $submittedQty): ?string
+    {
+        if (! $submittedQty) {
+            return null;
+        }
+
+        $validated = [];
+        foreach ($submittedQty as $id => $rawQty) {
+            $productId = (int) $id;
+            $product = Produk::query()
+                ->active()
+                ->withStockSummary()
+                ->find($productId);
+
+            if (! $product) {
+                return 'Salah satu produk di keranjang sudah tidak tersedia.';
+            }
+
+            $available = $product->availableStock();
+            if ($available < 1) {
+                return "{$product->nama_produk} sedang habis.";
+            }
+
+            if (! is_numeric($rawQty) || (int) $rawQty < 1) {
+                return "Jumlah {$product->nama_produk} minimal 1 unit.";
+            }
+
+            $qty = (int) $rawQty;
+            if ($qty > $available) {
+                return $this->stockLimitMessage($product, $available);
+            }
+
+            $validated[$productId] = $qty;
+        }
+
+        foreach ($validated as $productId => $qty) {
+            Cart::set($productId, $qty);
+        }
+
+        return null;
+    }
+
+    private function stockLimitMessage(Produk $product, int $available, int $currentInCart = 0): string
+    {
+        if ($currentInCart > 0) {
+            $remaining = max(0, $available - $currentInCart);
+
+            return "Jumlah {$product->nama_produk} melebihi stok tersedia. Maksimum yang tersedia {$available} unit (sudah ada {$currentInCart} di keranjang, sisa {$remaining} unit).";
+        }
+
+        return "Jumlah {$product->nama_produk} melebihi stok tersedia. Maksimum yang tersedia adalah {$available} unit.";
     }
 }

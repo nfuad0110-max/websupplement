@@ -16,7 +16,14 @@ class Cart
     {
         $product = Produk::query()->active()->withStockSummary()->find($id);
 
-        return $product ? min(99, $product->availableStock()) : 0;
+        return $product ? max(0, $product->availableStock()) : 0;
+    }
+
+    public static function quantityOf(int $id): int
+    {
+        $cart = session(self::KEY, []);
+
+        return max(0, (int) ($cart[$id] ?? 0));
     }
 
     public static function add(int $id, int $qty = 1): void
@@ -90,7 +97,7 @@ class Cart
                 continue;
             }
 
-            $safeQty = max(1, min(min(99, $stock), (int) $qty));
+            $safeQty = max(1, min($stock, (int) $qty));
             $view = $product->toViewArray();
             $items[] = [
                 'product' => $view,

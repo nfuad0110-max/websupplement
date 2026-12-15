@@ -118,7 +118,7 @@ class Produk extends Model
         }
 
         return Storage::disk('public')->exists($this->gambar)
-            ? Storage::disk('public')->url($this->gambar)
+            ? '/storage/' . ltrim($this->gambar, '/')
             : null;
     }
 
