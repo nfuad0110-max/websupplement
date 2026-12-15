@@ -103,4 +103,34 @@ class Pesanan extends Model
     {
         return self::keyFromStatus($this->status);
     }
+
+    public function recordStatusHistory(?string $oldStatus, string $newStatus, ?int $changedBy, string $note): RiwayatStatusPesanan
+    {
+        return RiwayatStatusPesanan::query()->create([
+            'pesanan_id' => $this->id,
+            'status_lama' => $oldStatus,
+            'status_baru' => $newStatus,
+            'diubah_oleh' => $changedBy,
+            'catatan' => $note,
+        ]);
+    }
+
+    public function recordPaymentVerification(
+        string $verificationStatus,
+        ?int $verifierId = null,
+        ?string $note = null,
+        bool $markVerifiedAt = true,
+    ): Pembayaran {
+        return Pembayaran::query()->updateOrCreate(
+            ['pesanan_id' => $this->id],
+            [
+                'jumlah_transfer' => max(1, (float) $this->total_produk),
+                'metode' => Pembayaran::METHOD_BANK_TRANSFER,
+                'status_verifikasi' => $verificationStatus,
+                'catatan_verifikasi' => $note,
+                'diverifikasi_oleh' => $verifierId,
+                'diverifikasi_at' => $markVerifiedAt ? now() : null,
+            ]
+        );
+    }
 }

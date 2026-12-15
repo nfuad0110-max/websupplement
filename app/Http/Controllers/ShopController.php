@@ -211,20 +211,17 @@ class ShopController extends Controller
                     $fefo->allocateAndDeduct($detail, $row['qty']);
                 }
 
-                Pembayaran::query()->create([
-                    'pesanan_id' => $pesanan->id,
-                    'jumlah_transfer' => $totalProduk,
-                    'metode' => Pembayaran::METHOD_BANK_TRANSFER,
-                    'status_verifikasi' => Pembayaran::STATUS_MENUNGGU,
-                ]);
+                $pesanan->recordPaymentVerification(
+                    Pembayaran::STATUS_MENUNGGU,
+                    markVerifiedAt: false,
+                );
 
-                RiwayatStatusPesanan::query()->create([
-                    'pesanan_id' => $pesanan->id,
-                    'status_lama' => null,
-                    'status_baru' => Pesanan::STATUS_MENUNGGU,
-                    'diubah_oleh' => null,
-                    'catatan' => 'Pesanan dibuat oleh pelanggan melalui web',
-                ]);
+                $pesanan->recordStatusHistory(
+                    null,
+                    Pesanan::STATUS_MENUNGGU,
+                    null,
+                    'Pesanan dibuat oleh pelanggan melalui web',
+                );
 
                 return $pesanan;
             });
