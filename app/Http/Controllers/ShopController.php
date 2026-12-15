@@ -4,15 +4,12 @@ namespace App\Http\Controllers;
 
 use App\Models\DetailPesanan;
 use App\Models\Kategori;
-use App\Models\Pembayaran;
 use App\Models\Pesanan;
 use App\Models\Produk;
-use App\Models\RiwayatStatusPesanan;
-use App\Services\FefoStockService;
+use App\Services\OrderPlacementService;
 use App\Support\Cart;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
 use RuntimeException;
 
@@ -129,7 +126,7 @@ class ShopController extends Controller
         return back()->with('status', 'Produk dihapus dari keranjang.');
     }
 
-    public function storeOrder(Request $r, FefoStockService $fefo): RedirectResponse
+    public function storeOrder(Request $r, OrderPlacementService $orderService): RedirectResponse
     {
         if ($error = $this->validateAndSyncCartQuantities((array) $r->input('qty', []))) {
             return redirect()->route('shop.cart')->withInput()->with('error', $error);
@@ -153,78 +150,7 @@ class ShopController extends Controller
         }
 
         try {
-            $pesanan = DB::transaction(function () use ($data, $items, $fefo): Pesanan {
-                $nextNum = ((int) Pesanan::query()->lockForUpdate()->max('id')) + 1;
-                do {
-                    $kode = 'SM-' . str_pad((string) $nextNum, 4, '0', STR_PAD_LEFT);
-                    $exists = Pesanan::query()->where('kode_pesanan', $kode)->exists();
-                    if ($exists) {
-                        $nextNum++;
-                    }
-                } while ($exists);
-
-                $totalProduk = 0.0;
-                $prepared = [];
-
-                foreach ($items as $item) {
-                    $produk = Produk::query()->active()->find($item['product']['id']);
-                    if (! $produk) {
-                        throw new RuntimeException("{$item['product']['name']} sudah tidak tersedia.");
-                    }
-
-                    $qty = (int) $item['qty'];
-                    $harga = (float) $produk->harga;
-                    $totalProduk += $harga * $qty;
-
-                    $prepared[] = [
-                        'produk' => $produk,
-                        'qty' => $qty,
-                        'harga' => $harga,
-                    ];
-                }
-
-                $hours = (int) config('supplemart.payment_deadline_hours', 24);
-
-                $pesanan = Pesanan::query()->create([
-                    'kode_pesanan' => $kode,
-                    'nama_pemesan' => $data['nama'],
-                    'no_whatsapp' => $data['whatsapp'],
-                    'alamat_pengiriman' => $data['alamat'],
-                    'catatan_pembeli' => $data['catatan'] ?? null,
-                    'total_produk' => $totalProduk,
-                    'ongkos_kirim' => 0,
-                    'status' => Pesanan::STATUS_MENUNGGU,
-                    'batas_waktu_bayar' => now()->addHours($hours),
-                ]);
-
-                foreach ($prepared as $row) {
-                    /** @var Produk $produk */
-                    $produk = $row['produk'];
-                    $detail = DetailPesanan::query()->create([
-                        'pesanan_id' => $pesanan->id,
-                        'produk_id' => $produk->id,
-                        'nama_produk' => $produk->nama_produk,
-                        'harga_satuan' => $row['harga'],
-                        'jumlah' => $row['qty'],
-                    ]);
-
-                    $fefo->allocateAndDeduct($detail, $row['qty']);
-                }
-
-                $pesanan->recordPaymentVerification(
-                    Pembayaran::STATUS_MENUNGGU,
-                    markVerifiedAt: false,
-                );
-
-                $pesanan->recordStatusHistory(
-                    null,
-                    Pesanan::STATUS_MENUNGGU,
-                    null,
-                    'Pesanan dibuat oleh pelanggan melalui web',
-                );
-
-                return $pesanan;
-            });
+            $pesanan = $orderService->placeOrder($data, $items);
         } catch (RuntimeException $e) {
             return redirect()->route('shop.cart')->with('error', $e->getMessage());
         }
