@@ -43,7 +43,8 @@
     </ol>
 </section>
 
-<section class="mx-auto max-w-6xl px-4 py-8 sm:px-6 {{ Cart::count() ? 'pb-28 md:pb-8' : '' }}">
+@php $cart = Cart::summary(); @endphp
+<section class="mx-auto max-w-6xl px-4 py-8 sm:px-6 {{ $cart['count'] ? 'pb-28 md:pb-8' : '' }}">
     <h2 class="text-[22px] font-extrabold tracking-tight">
         {{ request('kategori') ?: 'Semua produk' }} <span class="text-base font-medium text-ink/70">{{ count($products) }} produk</span>
     </h2>
@@ -64,11 +65,11 @@
 </section>
 
 {{-- Bilah keranjang tetap di HP --}}
-@if (Cart::count() > 0)
+@if ($cart['count'] > 0)
     <div class="fixed inset-x-0 bottom-0 z-20 flex items-center justify-between gap-4 border-t border-ink/10 bg-white px-4 py-3 md:hidden">
         <div>
-            <p class="text-xs text-ink/70">{{ Cart::count() }} barang</p>
-            <p class="text-xl font-extrabold">{{ Fmt::rp(Cart::total()) }}</p>
+            <p class="text-xs text-ink/70">{{ $cart['count'] }} barang</p>
+            <p class="text-xl font-extrabold">{{ Fmt::rp($cart['total']) }}</p>
         </div>
         <x-button variant="accent" :href="route('shop.cart')">Lihat keranjang</x-button>
     </div>

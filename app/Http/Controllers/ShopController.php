@@ -66,9 +66,7 @@ class ShopController extends Controller
 
     public function cart(): View
     {
-        return view('shop.cart', [
-            'items' => Cart::items(),
-        ]);
+        return view('shop.cart', Cart::summary());
     }
 
     public function addToCart(Request $r): RedirectResponse

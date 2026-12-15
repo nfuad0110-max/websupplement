@@ -68,15 +68,19 @@
         </div>
 
         {{-- Ringkasan --}}
+        @php
+            $cartCount = $count ?? array_sum(array_column($items, 'qty'));
+            $cartTotal = $total ?? array_sum(array_column($items, 'line'));
+        @endphp
         <aside class="rounded-2xl border border-ink/10 bg-white p-5 lg:sticky lg:top-20">
             <h2 class="text-[22px] font-extrabold tracking-tight">Ringkasan</h2>
             <dl class="mt-4 space-y-3 text-sm">
-                <div class="flex justify-between gap-4"><dt class="text-ink/70">Subtotal (<span data-count>{{ array_sum(array_column($items, 'qty')) }}</span> barang)</dt><dd class="font-bold" data-sum>{{ Fmt::rp(array_sum(array_column($items, 'line'))) }}</dd></div>
+                <div class="flex justify-between gap-4"><dt class="text-ink/70">Subtotal (<span data-count>{{ $cartCount }}</span> barang)</dt><dd class="font-bold" data-sum>{{ Fmt::rp($cartTotal) }}</dd></div>
                 <div class="flex justify-between gap-4"><dt class="text-ink/70">Ongkos kirim</dt><dd class="max-w-[10rem] text-right">Dikonfirmasi admin lewat WhatsApp</dd></div>
             </dl>
             <div class="mt-4 flex items-baseline justify-between border-t border-ink/10 pt-4">
                 <span class="font-bold">Total produk</span>
-                <span class="text-2xl font-extrabold" data-sum>{{ Fmt::rp(array_sum(array_column($items, 'line'))) }}</span>
+                <span class="text-2xl font-extrabold" data-sum>{{ Fmt::rp($cartTotal) }}</span>
             </div>
             <x-button variant="accent" class="mt-5 w-full">Buat pesanan</x-button>
             <p class="mt-3 text-sm text-ink/70">Setelah pesanan dibuat, Anda mendapat nomor rekening dan tautan WhatsApp untuk mengirim bukti transfer.</p>

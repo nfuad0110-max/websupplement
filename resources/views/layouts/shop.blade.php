@@ -25,11 +25,12 @@
         @hasSection('steps')
             <div class="ml-auto">@yield('steps')</div>
         @else
+            @php $cartCount = Cart::count(); @endphp
             <a href="{{ route('shop.cart') }}" class="ml-auto inline-flex min-h-11 items-center gap-2 rounded-xl border border-ink/20 bg-white px-3.5 text-sm font-bold hover:bg-mint sm:px-4">
                 <x-icon name="cart" />
                 <span class="hidden sm:inline">Keranjang</span>
-                <span class="inline-flex items-center gap-1.5 rounded-full bg-emerald-100 px-2 py-0.5 text-xs text-emerald-900" aria-label="{{ Cart::count() }} barang">
-                    <span class="h-1.5 w-1.5 rounded-full bg-brand" aria-hidden="true"></span>{{ Cart::count() }}
+                <span class="inline-flex items-center gap-1.5 rounded-full bg-emerald-100 px-2 py-0.5 text-xs text-emerald-900" aria-label="{{ $cartCount }} barang">
+                    <span class="h-1.5 w-1.5 rounded-full bg-brand" aria-hidden="true"></span>{{ $cartCount }}
                 </span>
             </a>
         @endif
