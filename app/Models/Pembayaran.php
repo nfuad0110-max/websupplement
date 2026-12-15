@@ -10,6 +10,7 @@ class Pembayaran extends Model
     public const STATUS_MENUNGGU = 'Menunggu';
     public const STATUS_VALID = 'Valid';
     public const STATUS_DITOLAK = 'Ditolak';
+    public const METHOD_BANK_TRANSFER = 'Transfer bank';
 
     protected $table = 'pembayaran';
 

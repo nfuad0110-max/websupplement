@@ -11,29 +11,34 @@ use Illuminate\View\View;
 
 class AdminStockController extends Controller
 {
-    public function index(FefoStockService $fefo): View
+    public function index(Request $r, FefoStockService $fefo): View
     {
         $prioritizedCodes = $fefo->getPrioritizedCodes();
 
         $batches = BatchStok::query()
             ->with('produk')
-            ->orderBy('tanggal_kedaluwarsa')
-            ->orderBy('id')
+            ->orderedFefo()
             ->get()
             ->map(fn (BatchStok $b) => $b->toViewArray($prioritizedCodes))
             ->values()
             ->all();
 
         $products = Produk::query()
-            ->active()
-            ->withStockSummary()
+            ->catalogWithStock()
             ->orderBy('nama_produk')
             ->get()
             ->map->toViewArray()
             ->values()
             ->all();
 
-        return view('admin.stock', compact('batches', 'products'));
+        $selectedProductId = $r->filled('produk')
+            ? (int) $r->query('produk')
+            : (count($products) === 1 ? (int) $products[0]['id'] : null);
+
+        $lowStockCount = count(array_filter($products, fn (array $p) => $p['stock'] <= $p['min_stock']));
+        $nearExpiryCount = count(array_filter($batches, fn (array $b) => $b['left'] > 0 && in_array($b['state']['key'], ['hampir', 'segera', 'kedaluwarsa'], true)));
+
+        return view('admin.stock', compact('batches', 'products', 'lowStockCount', 'nearExpiryCount', 'selectedProductId'));
     }
 
     public function store(Request $r): RedirectResponse
@@ -42,39 +47,31 @@ class AdminStockController extends Controller
             'product_id' => ['required', 'integer', 'exists:produk,id'],
             'quantity' => ['required', 'integer', 'min:1'],
             'received_at' => ['required', 'date'],
-            'expires_at' => ['required', 'date', 'after:received_at'],
+            'expires_at' => ['required', 'date', 'after:received_at', 'after:today'],
         ], [
             'product_id.required' => 'Pilih produk terlebih dahulu.',
             'quantity.required' => 'Jumlah masuk wajib diisi.',
             'quantity.min' => 'Jumlah masuk minimal 1 unit.',
             'received_at.required' => 'Tanggal masuk wajib diisi.',
             'expires_at.required' => 'Tanggal kedaluwarsa wajib diisi.',
-            'expires_at.after' => 'Tanggal kedaluwarsa harus lebih dari tanggal masuk.',
+            'expires_at.after' => 'Tanggal kedaluwarsa harus lebih dari tanggal masuk dan lebih dari hari ini.',
         ]);
 
-        $next = ((int) BatchStok::query()->max('id')) + 1;
-        do {
-            $kodeBatch = 'B-' . str_pad((string) $next, 4, '0', STR_PAD_LEFT);
-            $exists = BatchStok::query()
-                ->where('produk_id', $data['product_id'])
-                ->where('kode_batch', $kodeBatch)
-                ->exists();
-            if ($exists) {
-                $next++;
-            }
-        } while ($exists);
+        $batch = BatchStok::recordStockIn(
+            (int) $data['product_id'],
+            (int) $data['quantity'],
+            (string) $data['received_at'],
+            (string) $data['expires_at'],
+            auth()->id(),
+        );
 
-        BatchStok::query()->create([
-            'produk_id' => $data['product_id'],
-            'kode_batch' => $kodeBatch,
-            'jumlah_masuk' => $data['quantity'],
-            'sisa' => $data['quantity'],
-            'tanggal_masuk' => $data['received_at'],
-            'tanggal_kedaluwarsa' => $data['expires_at'],
-            'dicatat_oleh' => auth()->id(),
-        ]);
+        $produk = Produk::query()->withStockSummary()->find($data['product_id']);
+        $nama = $produk?->nama_produk ?? 'produk';
+        $stokAktif = $produk?->availableStock() ?? (int) $data['quantity'];
 
-        return redirect()->route('admin.stock')->with('status', "Stok masuk batch {$kodeBatch} berhasil dicatat.");
+        return redirect()
+            ->route('admin.stock')
+            ->with('status', "Stok masuk batch {$batch->kode_batch} (+{$data['quantity']} unit untuk {$nama}) berhasil dicatat. Total stok aktif sekarang: {$stokAktif} unit.");
     }
 
     public function prioritize(string $code, FefoStockService $fefo): RedirectResponse

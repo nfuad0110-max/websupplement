@@ -4,15 +4,12 @@ namespace App\Http\Controllers;
 
 use App\Models\DetailPesanan;
 use App\Models\Kategori;
-use App\Models\Pembayaran;
 use App\Models\Pesanan;
 use App\Models\Produk;
-use App\Models\RiwayatStatusPesanan;
-use App\Services\FefoStockService;
+use App\Services\OrderPlacementService;
 use App\Support\Cart;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
 use RuntimeException;
 
@@ -23,8 +20,7 @@ class ShopController extends Controller
         $categories = Kategori::query()->orderBy('id')->pluck('nama_kategori')->all();
 
         $query = Produk::query()
-            ->active()
-            ->withStockSummary()
+            ->catalogWithStock()
             ->orderBy('id');
 
         if ($r->filled('kategori')) {
@@ -48,16 +44,14 @@ class ShopController extends Controller
     public function product(string $slug): View
     {
         $model = Produk::query()
-            ->active()
-            ->withStockSummary()
+            ->catalogWithStock()
             ->where('slug', $slug)
             ->firstOrFail();
 
         $product = $model->toViewArray();
 
         $related = Produk::query()
-            ->active()
-            ->withStockSummary()
+            ->catalogWithStock()
             ->where('kategori_id', $model->kategori_id)
             ->where('id', '!=', $model->id)
             ->orderBy('id')
@@ -72,32 +66,55 @@ class ShopController extends Controller
 
     public function cart(): View
     {
-        return view('shop.cart', [
-            'items' => Cart::items(),
-        ]);
+        return view('shop.cart', Cart::summary());
     }
 
     public function addToCart(Request $r): RedirectResponse
     {
         $data = $r->validate([
             'product_id' => ['required', 'integer'],
-            'qty' => ['nullable', 'integer', 'min:1', 'max:99'],
+            'qty' => ['nullable', 'integer', 'min:1'],
+        ], [
+            'qty.integer' => 'Jumlah produk harus berupa angka.',
+            'qty.min' => 'Jumlah produk minimal 1 unit.',
         ]);
 
         $product = Produk::query()
-            ->active()
-            ->withStockSummary()
+            ->catalogWithStock()
             ->findOrFail($data['product_id']);
 
-        if ($product->availableStock() < 1) {
+        $available = $product->availableStock();
+        if ($available < 1) {
             return back()->with('error', "{$product->nama_produk} sedang habis.");
         }
 
-        Cart::add($product->id, (int) ($data['qty'] ?? 1));
+        $requested = (int) ($data['qty'] ?? 1);
+        $currentInCart = Cart::quantityOf($product->id);
+        if ($currentInCart + $requested > $available) {
+            return back()
+                ->withInput()
+                ->with('error', $this->stockLimitMessage($product, $available, $currentInCart));
+        }
+
+        Cart::add($product->id, $requested);
 
         return $r->boolean('buy')
             ? redirect()->route('shop.cart')
             : back()->with('status', "{$product->nama_produk} masuk keranjang.");
+    }
+
+    public function updateCart(Request $r): RedirectResponse
+    {
+        $submitted = (array) $r->input('qty', []);
+        if (! $submitted) {
+            return redirect()->route('shop.cart');
+        }
+
+        if ($error = $this->validateAndSyncCartQuantities($submitted)) {
+            return redirect()->route('shop.cart')->withInput()->with('error', $error);
+        }
+
+        return redirect()->route('shop.cart')->with('status', 'Jumlah produk di keranjang diperbarui.');
     }
 
     public function removeFromCart(int $id): RedirectResponse
@@ -107,10 +124,10 @@ class ShopController extends Controller
         return back()->with('status', 'Produk dihapus dari keranjang.');
     }
 
-    public function storeOrder(Request $r, FefoStockService $fefo): RedirectResponse
+    public function storeOrder(Request $r, OrderPlacementService $orderService): RedirectResponse
     {
-        foreach ((array) $r->input('qty', []) as $id => $qty) {
-            Cart::set((int) $id, (int) $qty);
+        if ($error = $this->validateAndSyncCartQuantities((array) $r->input('qty', []))) {
+            return redirect()->route('shop.cart')->withInput()->with('error', $error);
         }
 
         $data = $r->validate([
@@ -131,81 +148,7 @@ class ShopController extends Controller
         }
 
         try {
-            $pesanan = DB::transaction(function () use ($data, $items, $fefo): Pesanan {
-                $nextNum = ((int) Pesanan::query()->lockForUpdate()->max('id')) + 1;
-                do {
-                    $kode = 'SM-' . str_pad((string) $nextNum, 4, '0', STR_PAD_LEFT);
-                    $exists = Pesanan::query()->where('kode_pesanan', $kode)->exists();
-                    if ($exists) {
-                        $nextNum++;
-                    }
-                } while ($exists);
-
-                $totalProduk = 0.0;
-                $prepared = [];
-
-                foreach ($items as $item) {
-                    $produk = Produk::query()->active()->find($item['product']['id']);
-                    if (! $produk) {
-                        throw new RuntimeException("{$item['product']['name']} sudah tidak tersedia.");
-                    }
-
-                    $qty = (int) $item['qty'];
-                    $harga = (float) $produk->harga;
-                    $totalProduk += $harga * $qty;
-
-                    $prepared[] = [
-                        'produk' => $produk,
-                        'qty' => $qty,
-                        'harga' => $harga,
-                    ];
-                }
-
-                $hours = (int) config('supplemart.payment_deadline_hours', 24);
-
-                $pesanan = Pesanan::query()->create([
-                    'kode_pesanan' => $kode,
-                    'nama_pemesan' => $data['nama'],
-                    'no_whatsapp' => $data['whatsapp'],
-                    'alamat_pengiriman' => $data['alamat'],
-                    'catatan_pembeli' => $data['catatan'] ?? null,
-                    'total_produk' => $totalProduk,
-                    'ongkos_kirim' => 0,
-                    'status' => Pesanan::STATUS_MENUNGGU,
-                    'batas_waktu_bayar' => now()->addHours($hours),
-                ]);
-
-                foreach ($prepared as $row) {
-                    /** @var Produk $produk */
-                    $produk = $row['produk'];
-                    $detail = DetailPesanan::query()->create([
-                        'pesanan_id' => $pesanan->id,
-                        'produk_id' => $produk->id,
-                        'nama_produk' => $produk->nama_produk,
-                        'harga_satuan' => $row['harga'],
-                        'jumlah' => $row['qty'],
-                    ]);
-
-                    $fefo->allocateAndDeduct($detail, $row['qty']);
-                }
-
-                Pembayaran::query()->create([
-                    'pesanan_id' => $pesanan->id,
-                    'jumlah_transfer' => $totalProduk,
-                    'metode' => 'Transfer bank',
-                    'status_verifikasi' => Pembayaran::STATUS_MENUNGGU,
-                ]);
-
-                RiwayatStatusPesanan::query()->create([
-                    'pesanan_id' => $pesanan->id,
-                    'status_lama' => null,
-                    'status_baru' => Pesanan::STATUS_MENUNGGU,
-                    'diubah_oleh' => null,
-                    'catatan' => 'Pesanan dibuat oleh pelanggan melalui web',
-                ]);
-
-                return $pesanan;
-            });
+            $pesanan = $orderService->placeOrder($data, $items);
         } catch (RuntimeException $e) {
             return redirect()->route('shop.cart')->with('error', $e->getMessage());
         }
@@ -254,5 +197,60 @@ class ShopController extends Controller
         ];
 
         return view('shop.payment', compact('order'));
+    }
+
+    /**
+     * Validasi jumlah yang diminta terhadap stok tersedia sebelum menyinkronkan keranjang.
+     *
+     * @param  array<int|string, mixed>  $submittedQty
+     */
+    private function validateAndSyncCartQuantities(array $submittedQty): ?string
+    {
+        if (! $submittedQty) {
+            return null;
+        }
+
+        $validated = [];
+        foreach ($submittedQty as $id => $rawQty) {
+            $productId = (int) $id;
+            $product = Produk::findActiveWithStock($productId);
+
+            if (! $product) {
+                return 'Salah satu produk di keranjang sudah tidak tersedia.';
+            }
+
+            $available = $product->availableStock();
+            if ($available < 1) {
+                return "{$product->nama_produk} sedang habis.";
+            }
+
+            if (! is_numeric($rawQty) || (int) $rawQty < 1) {
+                return "Jumlah {$product->nama_produk} minimal 1 unit.";
+            }
+
+            $qty = (int) $rawQty;
+            if ($qty > $available) {
+                return $this->stockLimitMessage($product, $available);
+            }
+
+            $validated[$productId] = $qty;
+        }
+
+        foreach ($validated as $productId => $qty) {
+            Cart::set($productId, $qty);
+        }
+
+        return null;
+    }
+
+    private function stockLimitMessage(Produk $product, int $available, int $currentInCart = 0): string
+    {
+        if ($currentInCart > 0) {
+            $remaining = max(0, $available - $currentInCart);
+
+            return "Jumlah {$product->nama_produk} melebihi stok tersedia. Maksimum yang tersedia {$available} unit (sudah ada {$currentInCart} di keranjang, sisa {$remaining} unit).";
+        }
+
+        return "Jumlah {$product->nama_produk} melebihi stok tersedia. Maksimum yang tersedia adalah {$available} unit.";
     }
 }

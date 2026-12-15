@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\AlokasiStokPesanan;
 use App\Models\BatchStok;
+use App\Models\DetailPesanan;
 use App\Models\Kategori;
 use App\Models\Pembayaran;
 use App\Models\Pengaturan;
@@ -237,16 +238,39 @@ class SupplemartIntegrationTest extends TestCase
         $this->assertNotNull($produk->gambar);
         Storage::disk('public')->assertExists($produk->gambar);
 
-        // Edit produk
+        // Edit produk + ganti foto
+        $oldPhoto = $produk->gambar;
+        $this->get(route('admin.products', ['edit' => $produk->slug]))
+            ->assertOk()
+            ->assertSee($produk->imageUrl());
+
         $this->put(route('admin.products.update', $produk->id), [
             'name' => 'Vitamin E 400 IU Updated',
             'category' => $cat->nama_kategori,
             'price' => 130000,
             'description' => 'Antioksidan updated',
+            'photo' => UploadedFile::fake()->createWithContent('vite-new.png', $pngBinary),
         ])->assertRedirect(route('admin.products'));
 
-        $this->assertEquals('Vitamin E 400 IU Updated', $produk->fresh()->nama_produk);
-        $this->assertEquals(130000.0, (float) $produk->fresh()->harga);
+        $produk->refresh();
+        $this->assertEquals('Vitamin E 400 IU Updated', $produk->nama_produk);
+        $this->assertEquals(130000.0, (float) $produk->harga);
+        $this->assertNotEquals($oldPhoto, $produk->gambar);
+        Storage::disk('public')->assertMissing($oldPhoto);
+        Storage::disk('public')->assertExists($produk->gambar);
+
+        // Hapus foto produk saat edit
+        $replacedPhoto = $produk->gambar;
+        $this->put(route('admin.products.update', $produk->id), [
+            'name' => 'Vitamin E 400 IU Updated',
+            'category' => $cat->nama_kategori,
+            'price' => 130000,
+            'description' => 'Antioksidan updated',
+            'remove_photo' => '1',
+        ])->assertRedirect(route('admin.products'));
+
+        $this->assertNull($produk->fresh()->gambar);
+        Storage::disk('public')->assertMissing($replacedPhoto);
 
         // Hapus (soft delete)
         $this->delete(route('admin.products.destroy', $produk->id))
@@ -386,5 +410,236 @@ class SupplemartIntegrationTest extends TestCase
             ->assertOk()
             ->assertJsonPath('product.id', $produk->id)
             ->assertJsonPath('product.stok_tersedia', 9);
+    }
+
+    public function test_sprint2_keranjang_validasi_stok_update_dan_fallback_whatsapp(): void
+    {
+        $cat = $this->makeCategory();
+        [$prodA] = $this->makeProductWithBatch($cat, 5, 60, 50000);
+        [$prodB] = $this->makeProductWithBatch($cat, 4, 60, 25000);
+
+        // Melebihi stok saat tambah ke keranjang ditolak dengan info stok maksimum
+        $this->post(route('shop.cart.add'), [
+            'product_id' => $prodA->id,
+            'qty' => 6,
+        ])->assertRedirect()->assertSessionHas('error');
+
+        // Tambah 3 unit, lalu tambah 3 unit lagi (total 6 > 5) harus ditolak
+        $this->post(route('shop.cart.add'), [
+            'product_id' => $prodA->id,
+            'qty' => 3,
+        ])->assertRedirect()->assertSessionHas('status');
+
+        $this->post(route('shop.cart.add'), [
+            'product_id' => $prodA->id,
+            'qty' => 3,
+        ])->assertRedirect()->assertSessionHas('error');
+
+        // Tambah produk kedua lalu update jumlah melebihi stok ditolak, update valid berhasil
+        $this->post(route('shop.cart.add'), [
+            'product_id' => $prodB->id,
+            'qty' => 1,
+        ])->assertRedirect();
+
+        $this->post(route('shop.cart.update'), [
+            'qty' => [$prodA->id => 6, $prodB->id => 2],
+        ])->assertRedirect(route('shop.cart'))->assertSessionHas('error');
+
+        $this->post(route('shop.cart.update'), [
+            'qty' => [$prodA->id => 4, $prodB->id => 2],
+        ])->assertRedirect(route('shop.cart'))->assertSessionHas('status');
+
+        // Total keranjang: (4 * 50.000) + (2 * 25.000) = 250.000
+        $this->get(route('shop.cart'))
+            ->assertOk()
+            ->assertSee('Rp 250.000');
+
+        // Checkout melebihi stok pada payload qty ditolak
+        $this->post(route('shop.order.store'), [
+            'qty' => [$prodA->id => 9],
+            'nama' => 'Pelanggan Uji',
+            'whatsapp' => '0812-0000-9999',
+            'alamat' => 'Gresik',
+        ])->assertRedirect(route('shop.cart'))->assertSessionHas('error');
+
+        // Checkout valid tanpa login -> halaman pembayaran menampilkan rekening, tautan WA, dan fallback nomor penjual
+        $res = $this->post(route('shop.order.store'), [
+            'qty' => [$prodA->id => 2, $prodB->id => 2],
+            'nama' => 'Pelanggan Uji',
+            'whatsapp' => '0812-0000-9999',
+            'alamat' => 'Jl. Merdeka No. 10',
+        ]);
+
+        $pesanan = Pesanan::query()->latest('id')->firstOrFail();
+        $res->assertRedirect(route('shop.payment', $pesanan->kode_pesanan));
+
+        $this->get(route('shop.payment', $pesanan->kode_pesanan))
+            ->assertOk()
+            ->assertSee($pesanan->kode_pesanan)
+            ->assertSee('Rp 150.000')
+            ->assertSee(config('supplemart.bank.number'))
+            ->assertSee('https://wa.me/' . config('supplemart.whatsapp'))
+            ->assertSee('+' . config('supplemart.whatsapp'));
+    }
+
+    public function test_sprint2_siklus_status_dan_verifikasi_pembayaran_fefo(): void
+    {
+        $admin = $this->makeAdmin();
+        $cat = $this->makeCategory();
+        [$produk, $batchLama] = $this->makeProductWithBatch($cat, 2, 20, 40000);
+        $batchBaru = BatchStok::query()->create([
+            'produk_id' => $produk->id,
+            'kode_batch' => 'BT-VRF-' . uniqid(),
+            'jumlah_masuk' => 5,
+            'sisa' => 5,
+            'tanggal_masuk' => now()->toDateString(),
+            'tanggal_kedaluwarsa' => now()->addDays(120)->toDateString(),
+        ]);
+
+        // Pesanan tanpa alokasi awal (simulasi pesanan menunggu verifikasi langsung)
+        $pesanan = Pesanan::query()->create([
+            'kode_pesanan' => 'SM-TEST-' . uniqid(),
+            'nama_pemesan' => 'Pembeli Verifikasi',
+            'no_whatsapp' => '0812-9999-8888',
+            'alamat_pengiriman' => 'Surabaya',
+            'total_produk' => 160000,
+            'ongkos_kirim' => 0,
+            'status' => Pesanan::STATUS_MENUNGGU,
+            'batas_waktu_bayar' => now()->addHours(24),
+        ]);
+
+        DetailPesanan::query()->create([
+            'pesanan_id' => $pesanan->id,
+            'produk_id' => $produk->id,
+            'nama_produk' => $produk->nama_produk,
+            'harga_satuan' => 40000,
+            'jumlah' => 4,
+        ]);
+
+        $this->actingAs($admin);
+
+        // Lompat status (menunggu -> kirim / selesai) harus ditolak
+        $this->post(route('admin.orders.update', $pesanan->kode_pesanan), ['aksi' => 'kirim'])
+            ->assertSessionHas('error');
+        $this->post(route('admin.orders.update', $pesanan->kode_pesanan), ['aksi' => 'selesai'])
+            ->assertSessionHas('error');
+        $this->assertEquals(Pesanan::STATUS_MENUNGGU, $pesanan->fresh()->status);
+
+        // Verifikasi valid otomatis mengalokasikan FEFO (batchLama 2 habis, batchBaru berkurang 2 -> sisa 3)
+        $this->post(route('admin.orders.update', $pesanan->kode_pesanan), ['aksi' => 'valid'])
+            ->assertSessionHas('status');
+        $this->assertEquals(Pesanan::STATUS_DIBAYAR, $pesanan->fresh()->status);
+        $this->assertEquals(0, $batchLama->fresh()->sisa);
+        $this->assertEquals(3, $batchBaru->fresh()->sisa);
+
+        // Lompat status dibayar -> selesai tanpa dikirim ditolak
+        $this->post(route('admin.orders.update', $pesanan->kode_pesanan), ['aksi' => 'selesai'])
+            ->assertSessionHas('error');
+
+        // Pesanan kedua saat stok tidak cukup (butuh 5, tersisa 3) harus ditolak saat verifikasi
+        $pesananKurang = Pesanan::query()->create([
+            'kode_pesanan' => 'SM-LOW-' . uniqid(),
+            'nama_pemesan' => 'Pembeli Kurang',
+            'no_whatsapp' => '0812-9999-7777',
+            'alamat_pengiriman' => 'Sidoarjo',
+            'total_produk' => 200000,
+            'ongkos_kirim' => 0,
+            'status' => Pesanan::STATUS_MENUNGGU,
+            'batas_waktu_bayar' => now()->addHours(24),
+        ]);
+
+        DetailPesanan::query()->create([
+            'pesanan_id' => $pesananKurang->id,
+            'produk_id' => $produk->id,
+            'nama_produk' => $produk->nama_produk,
+            'harga_satuan' => 40000,
+            'jumlah' => 5,
+        ]);
+
+        $this->post(route('admin.orders.update', $pesananKurang->kode_pesanan), ['aksi' => 'valid'])
+            ->assertSessionHas('error');
+        $this->assertEquals(Pesanan::STATUS_MENUNGGU, $pesananKurang->fresh()->status);
+        $this->assertEquals(3, $batchBaru->fresh()->sisa);
+    }
+
+    public function test_sprint2_penanda_stok_menipis_dan_hampir_kedaluwarsa(): void
+    {
+        $admin = $this->makeAdmin();
+        $cat = $this->makeCategory();
+
+        // Bersihkan/nonaktifkan produk & batch sementara di transaksi test agar kondisi aman bisa diuji terisolasi
+        Produk::query()->update(['is_active' => false]);
+        BatchStok::query()->update(['sisa' => 0]);
+
+        [$produkAman] = $this->makeProductWithBatch($cat, 30, 200, 50000);
+        $this->actingAs($admin);
+
+        $this->get(route('admin.dashboard'))
+            ->assertOk()
+            ->assertSee('Tidak ada peringatan');
+
+        $this->get(route('admin.stock'))
+            ->assertOk()
+            ->assertSee('Tidak ada peringatan');
+
+        // Tambahkan produk dengan stok menipis & hampir kedaluwarsa
+        [$produkWaspada] = $this->makeProductWithBatch($cat, 4, 20, 50000);
+
+        $this->get(route('admin.dashboard'))
+            ->assertOk()
+            ->assertSee($produkWaspada->nama_produk)
+            ->assertSee('20 hari');
+
+        $this->get(route('admin.stock'))
+            ->assertOk()
+            ->assertSee('Peringatan stok:')
+            ->assertSee('20 hari lagi');
+    }
+
+    public function test_admin_dapat_mengubah_pengaturan_toko_dan_no_whatsapp_penjual(): void
+    {
+        $admin = $this->makeAdmin();
+        $owner = $this->makeOwner();
+
+        // Owner tidak boleh mengakses halaman pengaturan admin
+        $this->actingAs($owner);
+        $this->get(route('admin.settings'))->assertForbidden();
+
+        // Admin dapat membuka dan memperbarui pengaturan toko
+        $this->actingAs($admin);
+        $this->get(route('admin.settings'))->assertOk();
+
+        $this->put(route('admin.settings.update'), [
+            'nama_toko' => 'Alrisha Care Test',
+            'alamat_toko' => 'Jl. Raya Gresik No. 1',
+            'no_whatsapp' => '0812-9876-5432',
+            'bank_nama' => 'Mandiri',
+            'bank_rekening' => '9876543210',
+            'bank_atas_nama' => 'Alrisha Test',
+        ])->assertRedirect(route('admin.settings'))->assertSessionHas('status');
+
+        $this->assertEquals('6281298765432', Pengaturan::getValue('no_whatsapp'));
+        $this->assertEquals('Mandiri', Pengaturan::getValue('bank_nama'));
+        $this->assertEquals('9876543210', Pengaturan::getValue('bank_rekening'));
+    }
+
+    public function test_tambah_produk_dengan_harga_genap_dan_stok_awal(): void
+    {
+        $admin = $this->makeAdmin();
+        $cat = $this->makeCategory();
+        $this->actingAs($admin);
+
+        $this->post(route('admin.products.store'), [
+            'name' => 'Vitamin K2 D3',
+            'category' => $cat->nama_kategori,
+            'price' => 100000,
+            'description' => 'Produk dengan stok awal',
+            'initial_stock' => 25,
+            'initial_expires_at' => now()->addDays(180)->toDateString(),
+        ])->assertRedirect(route('admin.products'))->assertSessionHas('status');
+
+        $produk = Produk::query()->where('nama_produk', 'Vitamin K2 D3')->firstOrFail();
+        $this->assertEquals(100000.0, (float) $produk->harga);
+        $this->assertEquals(25, $produk->availableStock());
     }
 }

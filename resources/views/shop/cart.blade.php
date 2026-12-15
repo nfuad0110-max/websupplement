@@ -43,11 +43,15 @@
                             <button type="submit" form="remove-{{ $p['id'] }}" aria-label="Hapus {{ $p['name'] }}" class="grid h-11 w-11 place-items-center justify-self-end rounded-lg text-red-700 hover:bg-red-50 sm:order-last">
                                 <x-icon name="close" />
                             </button>
-                            <x-qty :name="'qty['.$p['id'].']'" :value="$item['qty']" :max="min(99, $p['stock'])" :price="$p['price']" :data-id="$p['id']" />
+                            <x-qty :name="'qty['.$p['id'].']'" :value="old('qty.'.$p['id'], $item['qty'])" :max="$p['stock']" :price="$p['price']" :data-id="$p['id']" />
                             <p class="text-right font-bold" data-line="{{ $p['id'] }}">{{ Fmt::rp($item['line']) }}</p>
                         </li>
                     @endforeach
                 </ul>
+                <div class="flex flex-wrap items-center justify-between gap-3 border-t border-ink/10 bg-mint/40 px-4 py-3">
+                    <p class="text-xs text-ink/70">Ubah jumlah di atas lalu simpan jika ingin melanjutkan belanja.</p>
+                    <x-button variant="outline" type="submit" formaction="{{ route('shop.cart.update') }}" formnovalidate>Perbarui keranjang</x-button>
+                </div>
             </div>
 
             {{-- Data pemesan (tanpa login) --}}
@@ -64,15 +68,19 @@
         </div>
 
         {{-- Ringkasan --}}
+        @php
+            $cartCount = $count ?? array_sum(array_column($items, 'qty'));
+            $cartTotal = $total ?? array_sum(array_column($items, 'line'));
+        @endphp
         <aside class="rounded-2xl border border-ink/10 bg-white p-5 lg:sticky lg:top-20">
             <h2 class="text-[22px] font-extrabold tracking-tight">Ringkasan</h2>
             <dl class="mt-4 space-y-3 text-sm">
-                <div class="flex justify-between gap-4"><dt class="text-ink/70">Subtotal (<span data-count>{{ array_sum(array_column($items, 'qty')) }}</span> barang)</dt><dd class="font-bold" data-sum>{{ Fmt::rp(array_sum(array_column($items, 'line'))) }}</dd></div>
+                <div class="flex justify-between gap-4"><dt class="text-ink/70">Subtotal (<span data-count>{{ $cartCount }}</span> barang)</dt><dd class="font-bold" data-sum>{{ Fmt::rp($cartTotal) }}</dd></div>
                 <div class="flex justify-between gap-4"><dt class="text-ink/70">Ongkos kirim</dt><dd class="max-w-[10rem] text-right">Dikonfirmasi admin lewat WhatsApp</dd></div>
             </dl>
             <div class="mt-4 flex items-baseline justify-between border-t border-ink/10 pt-4">
                 <span class="font-bold">Total produk</span>
-                <span class="text-2xl font-extrabold" data-sum>{{ Fmt::rp(array_sum(array_column($items, 'line'))) }}</span>
+                <span class="text-2xl font-extrabold" data-sum>{{ Fmt::rp($cartTotal) }}</span>
             </div>
             <x-button variant="accent" class="mt-5 w-full">Buat pesanan</x-button>
             <p class="mt-3 text-sm text-ink/70">Setelah pesanan dibuat, Anda mendapat nomor rekening dan tautan WhatsApp untuk mengirim bukti transfer.</p>

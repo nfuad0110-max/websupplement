@@ -15,6 +15,12 @@ class Pesanan extends Model
     public const STATUS_SELESAI = 'Selesai';
     public const STATUS_DIBATALKAN = 'Dibatalkan';
 
+    public const KEY_MENUNGGU = 'menunggu';
+    public const KEY_DIBAYAR = 'dibayar';
+    public const KEY_DIKIRIM = 'dikirim';
+    public const KEY_SELESAI = 'selesai';
+    public const KEY_DIBATALKAN = 'dibatalkan';
+
     protected $table = 'pesanan';
 
     protected $fillable = [
@@ -72,23 +78,23 @@ class Pesanan extends Model
     public static function keyFromStatus(string $status): string
     {
         return match ($status) {
-            self::STATUS_MENUNGGU => 'menunggu',
-            self::STATUS_DIBAYAR => 'dibayar',
-            self::STATUS_DIKIRIM => 'dikirim',
-            self::STATUS_SELESAI => 'selesai',
-            self::STATUS_DIBATALKAN => 'dibatalkan',
-            default => 'menunggu',
+            self::STATUS_MENUNGGU => self::KEY_MENUNGGU,
+            self::STATUS_DIBAYAR => self::KEY_DIBAYAR,
+            self::STATUS_DIKIRIM => self::KEY_DIKIRIM,
+            self::STATUS_SELESAI => self::KEY_SELESAI,
+            self::STATUS_DIBATALKAN => self::KEY_DIBATALKAN,
+            default => self::KEY_MENUNGGU,
         };
     }
 
     public static function statusFromKey(?string $key): ?string
     {
         return match ($key) {
-            'menunggu' => self::STATUS_MENUNGGU,
-            'dibayar' => self::STATUS_DIBAYAR,
-            'dikirim' => self::STATUS_DIKIRIM,
-            'selesai' => self::STATUS_SELESAI,
-            'dibatalkan' => self::STATUS_DIBATALKAN,
+            self::KEY_MENUNGGU => self::STATUS_MENUNGGU,
+            self::KEY_DIBAYAR => self::STATUS_DIBAYAR,
+            self::KEY_DIKIRIM => self::STATUS_DIKIRIM,
+            self::KEY_SELESAI => self::STATUS_SELESAI,
+            self::KEY_DIBATALKAN => self::STATUS_DIBATALKAN,
             default => null,
         };
     }
@@ -96,5 +102,35 @@ class Pesanan extends Model
     public function statusKey(): string
     {
         return self::keyFromStatus($this->status);
+    }
+
+    public function recordStatusHistory(?string $oldStatus, string $newStatus, ?int $changedBy, string $note): RiwayatStatusPesanan
+    {
+        return RiwayatStatusPesanan::query()->create([
+            'pesanan_id' => $this->id,
+            'status_lama' => $oldStatus,
+            'status_baru' => $newStatus,
+            'diubah_oleh' => $changedBy,
+            'catatan' => $note,
+        ]);
+    }
+
+    public function recordPaymentVerification(
+        string $verificationStatus,
+        ?int $verifierId = null,
+        ?string $note = null,
+        bool $markVerifiedAt = true,
+    ): Pembayaran {
+        return Pembayaran::query()->updateOrCreate(
+            ['pesanan_id' => $this->id],
+            [
+                'jumlah_transfer' => max(1, (float) $this->total_produk),
+                'metode' => Pembayaran::METHOD_BANK_TRANSFER,
+                'status_verifikasi' => $verificationStatus,
+                'catatan_verifikasi' => $note,
+                'diverifikasi_oleh' => $verifierId,
+                'diverifikasi_at' => $markVerifiedAt ? now() : null,
+            ]
+        );
     }
 }

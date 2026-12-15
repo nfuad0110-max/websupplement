@@ -7,7 +7,6 @@ use App\Models\BatchStok;
 use App\Models\DetailPesanan;
 use App\Models\Pengaturan;
 use App\Models\Pesanan;
-use App\Models\RiwayatStatusPesanan;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
 
@@ -62,10 +61,8 @@ class FefoStockService
 
         $batches = BatchStok::query()
             ->where('produk_id', $detail->produk_id)
-            ->where('sisa', '>', 0)
-            ->whereDate('tanggal_kedaluwarsa', '>', $today)
-            ->orderBy('tanggal_kedaluwarsa', 'asc')
-            ->orderBy('id', 'asc')
+            ->sellable($today)
+            ->orderedFefo()
             ->lockForUpdate()
             ->get();
 
@@ -169,13 +166,12 @@ class FefoStockService
                     'alasan_pembatalan' => 'Melewati batas waktu pembayaran',
                 ]);
 
-                RiwayatStatusPesanan::query()->create([
-                    'pesanan_id' => $pesanan->id,
-                    'status_lama' => $oldStatus,
-                    'status_baru' => Pesanan::STATUS_DIBATALKAN,
-                    'diubah_oleh' => null,
-                    'catatan' => 'Dibatalkan otomatis karena melewati batas waktu pembayaran',
-                ]);
+                $pesanan->recordStatusHistory(
+                    $oldStatus,
+                    Pesanan::STATUS_DIBATALKAN,
+                    null,
+                    'Dibatalkan otomatis karena melewati batas waktu pembayaran',
+                );
 
                 $cancelled++;
             });

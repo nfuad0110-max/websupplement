@@ -12,11 +12,30 @@ class Cart
 {
     public const KEY = 'cart';
 
+    /** @var array<int|string, int>|null */
+    private static ?array $cachedRaw = null;
+
+    /** @var array<int, array{product:array<string,mixed>,qty:int,line:float}>|null */
+    private static ?array $cachedItems = null;
+
+    private static function resetCache(): void
+    {
+        self::$cachedRaw = null;
+        self::$cachedItems = null;
+    }
+
     private static function max(int $id): int
     {
-        $product = Produk::query()->active()->withStockSummary()->find($id);
+        $product = Produk::findActiveWithStock($id);
 
-        return $product ? min(99, $product->availableStock()) : 0;
+        return $product ? max(0, $product->availableStock()) : 0;
+    }
+
+    public static function quantityOf(int $id): int
+    {
+        $cart = session(self::KEY, []);
+
+        return max(0, (int) ($cart[$id] ?? 0));
     }
 
     public static function add(int $id, int $qty = 1): void
@@ -29,6 +48,7 @@ class Cart
         $cart = session(self::KEY, []);
         $cart[$id] = min($max, max(1, (int) ($cart[$id] ?? 0) + $qty));
         session([self::KEY => array_filter($cart)]);
+        self::resetCache();
     }
 
     public static function set(int $id, int $qty): void
@@ -42,12 +62,14 @@ class Cart
         if ($max < 1) {
             unset($cart[$id]);
             session([self::KEY => $cart]);
+            self::resetCache();
 
             return;
         }
 
         $cart[$id] = max(1, min($max, $qty));
         session([self::KEY => $cart]);
+        self::resetCache();
     }
 
     public static function remove(int $id): void
@@ -55,11 +77,13 @@ class Cart
         $cart = session(self::KEY, []);
         unset($cart[$id]);
         session([self::KEY => $cart]);
+        self::resetCache();
     }
 
     public static function clear(): void
     {
         session()->forget(self::KEY);
+        self::resetCache();
     }
 
     /** @return array<int, array{product:array<string,mixed>,qty:int,line:float}> */
@@ -70,10 +94,13 @@ class Cart
             return [];
         }
 
+        if (self::$cachedItems !== null && self::$cachedRaw === $raw) {
+            return self::$cachedItems;
+        }
+
         $ids = array_map('intval', array_keys($raw));
         $products = Produk::query()
-            ->active()
-            ->withStockSummary()
+            ->catalogWithStock()
             ->whereIn('id', $ids)
             ->get()
             ->keyBy('id');
@@ -90,7 +117,7 @@ class Cart
                 continue;
             }
 
-            $safeQty = max(1, min(min(99, $stock), (int) $qty));
+            $safeQty = max(1, min($stock, (int) $qty));
             $view = $product->toViewArray();
             $items[] = [
                 'product' => $view,
@@ -99,16 +126,38 @@ class Cart
             ];
         }
 
+        self::$cachedRaw = $raw;
+        self::$cachedItems = $items;
+
         return $items;
+    }
+
+    /** @return array{items:array<int, array{product:array<string,mixed>,qty:int,line:float}>,count:int,total:float} */
+    public static function summary(): array
+    {
+        $items = self::items();
+        $count = 0;
+        $total = 0.0;
+
+        foreach ($items as $item) {
+            $count += $item['qty'];
+            $total += $item['line'];
+        }
+
+        return [
+            'items' => $items,
+            'count' => $count,
+            'total' => $total,
+        ];
     }
 
     public static function count(): int
     {
-        return array_sum(array_column(self::items(), 'qty'));
+        return self::summary()['count'];
     }
 
     public static function total(): float
     {
-        return (float) array_sum(array_column(self::items(), 'line'));
+        return self::summary()['total'];
     }
 }

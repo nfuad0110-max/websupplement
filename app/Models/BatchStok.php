@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use Carbon\Carbon;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -48,6 +49,60 @@ class BatchStok extends Model
     public function alokasiStok(): HasMany
     {
         return $this->hasMany(AlokasiStokPesanan::class, 'batch_stok_id');
+    }
+
+    public function scopeSellable(Builder $query, ?string $asOfDate = null): Builder
+    {
+        $today = $asOfDate ?? now()->toDateString();
+
+        return $query
+            ->where('sisa', '>', 0)
+            ->whereDate('tanggal_kedaluwarsa', '>', $today);
+    }
+
+    public function scopeExpiringBefore(Builder $query, string $cutoff): Builder
+    {
+        return $query
+            ->where('sisa', '>', 0)
+            ->whereDate('tanggal_kedaluwarsa', '<', $cutoff)
+            ->orderedFefo();
+    }
+
+    public function scopeOrderedFefo(Builder $query): Builder
+    {
+        return $query
+            ->orderBy('tanggal_kedaluwarsa')
+            ->orderBy('id');
+    }
+
+    public static function recordStockIn(
+        int $productId,
+        int $quantity,
+        string $receivedAt,
+        string $expiresAt,
+        ?int $userId = null,
+    ): self {
+        $next = ((int) self::query()->max('id')) + 1;
+        do {
+            $kodeBatch = 'B-' . str_pad((string) $next, 4, '0', STR_PAD_LEFT);
+            $exists = self::query()
+                ->where('produk_id', $productId)
+                ->where('kode_batch', $kodeBatch)
+                ->exists();
+            if ($exists) {
+                $next++;
+            }
+        } while ($exists);
+
+        return self::query()->create([
+            'produk_id' => $productId,
+            'kode_batch' => $kodeBatch,
+            'jumlah_masuk' => $quantity,
+            'sisa' => $quantity,
+            'tanggal_masuk' => $receivedAt,
+            'tanggal_kedaluwarsa' => $expiresAt,
+            'dicatat_oleh' => $userId,
+        ]);
     }
 
     /**

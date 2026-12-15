@@ -58,6 +58,16 @@ class Produk extends Model
         return $query->where('is_active', true);
     }
 
+    public function scopeCatalogWithStock(Builder $query): Builder
+    {
+        return $query->active()->withStockSummary();
+    }
+
+    public static function findActiveWithStock(int $id): ?self
+    {
+        return static::query()->catalogWithStock()->find($id);
+    }
+
     public function scopeWithStockSummary(Builder $query): Builder
     {
         $today = now()->toDateString();
@@ -65,14 +75,10 @@ class Produk extends Model
         return $query
             ->with('kategori')
             ->withSum([
-                'batchStok as stok_tersedia' => fn (Builder $q) => $q
-                    ->where('sisa', '>', 0)
-                    ->whereDate('tanggal_kedaluwarsa', '>', $today),
+                'batchStok as stok_tersedia' => fn (Builder $q) => $q->sellable($today),
             ], 'sisa')
             ->withMin([
-                'batchStok as kedaluwarsa_terdekat' => fn (Builder $q) => $q
-                    ->where('sisa', '>', 0)
-                    ->whereDate('tanggal_kedaluwarsa', '>', $today),
+                'batchStok as kedaluwarsa_terdekat' => fn (Builder $q) => $q->sellable($today),
             ], 'tanggal_kedaluwarsa');
     }
 
@@ -82,10 +88,7 @@ class Produk extends Model
             return (int) ($this->attributes['stok_tersedia'] ?? 0);
         }
 
-        return (int) $this->batchStok()
-            ->where('sisa', '>', 0)
-            ->whereDate('tanggal_kedaluwarsa', '>', now()->toDateString())
-            ->sum('sisa');
+        return (int) $this->batchStok()->sellable()->sum('sisa');
     }
 
     public function nearestExpiry(): ?string
@@ -94,10 +97,7 @@ class Produk extends Model
             return $this->attributes['kedaluwarsa_terdekat'];
         }
 
-        return $this->batchStok()
-            ->where('sisa', '>', 0)
-            ->whereDate('tanggal_kedaluwarsa', '>', now()->toDateString())
-            ->min('tanggal_kedaluwarsa');
+        return $this->batchStok()->sellable()->min('tanggal_kedaluwarsa');
     }
 
     public function bottleColor(): string
@@ -118,7 +118,7 @@ class Produk extends Model
         }
 
         return Storage::disk('public')->exists($this->gambar)
-            ? Storage::disk('public')->url($this->gambar)
+            ? '/storage/' . ltrim($this->gambar, '/')
             : null;
     }
 

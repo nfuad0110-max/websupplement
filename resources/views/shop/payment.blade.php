@@ -20,7 +20,7 @@
 @endphp
 <div class="mx-auto max-w-6xl px-4 py-8 sm:px-6">
     <p class="flex flex-wrap items-center gap-3 text-sm">
-        <x-chip type="menunggu" />
+        <x-chip :type="$order['status']" />
         <span class="text-ink/70">Pesanan <strong class="text-ink">{{ $order['number'] }}</strong> · {{ Fmt::dateLong($order['created']) }}</span>
     </p>
     <h1 class="mt-3 max-w-3xl text-3xl font-extrabold leading-tight tracking-tight sm:text-4xl">Pesanan dibuat. Sekarang transfer dan kirim bukti.</h1>
@@ -56,6 +56,10 @@
                 <x-button variant="wa" :href="$waUrl" target="_blank" rel="noopener" class="mt-4 w-full">
                     <x-icon name="chat" />Buka WhatsApp dan kirim bukti
                 </x-button>
+                <div class="mt-4 rounded-xl border border-ink/10 bg-mint/50 p-4 text-sm">
+                    <p class="font-bold">WhatsApp tidak terbuka otomatis?</p>
+                    <p class="mt-1 text-ink/80">Kirim bukti transfer secara manual ke nomor penjual <strong class="text-ink">+{{ config('supplemart.whatsapp') }}</strong> dengan menyebutkan kode pesanan <strong class="text-ink">{{ $order['number'] }}</strong>.</p>
+                </div>
             </section>
 
             {{-- 3. Verifikasi --}}
