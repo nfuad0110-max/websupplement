@@ -16,8 +16,7 @@ class AdminDashboardController extends Controller
         $paid = Pesanan::query()->where('status', Pesanan::STATUS_DIBAYAR)->count();
 
         $products = Produk::query()
-            ->active()
-            ->withStockSummary()
+            ->catalogWithStock()
             ->get()
             ->map->toViewArray();
 
@@ -33,10 +32,7 @@ class AdminDashboardController extends Controller
 
         $nearExpiry = BatchStok::query()
             ->with('produk')
-            ->where('sisa', '>', 0)
-            ->whereDate('tanggal_kedaluwarsa', '<', $cutoff)
-            ->orderBy('tanggal_kedaluwarsa')
-            ->orderBy('id')
+            ->expiringBefore($cutoff)
             ->get()
             ->map(fn (BatchStok $b) => $b->toViewArray($prioritizedCodes))
             ->values()

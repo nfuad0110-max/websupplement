@@ -23,8 +23,7 @@ class ShopController extends Controller
         $categories = Kategori::query()->orderBy('id')->pluck('nama_kategori')->all();
 
         $query = Produk::query()
-            ->active()
-            ->withStockSummary()
+            ->catalogWithStock()
             ->orderBy('id');
 
         if ($r->filled('kategori')) {
@@ -48,16 +47,14 @@ class ShopController extends Controller
     public function product(string $slug): View
     {
         $model = Produk::query()
-            ->active()
-            ->withStockSummary()
+            ->catalogWithStock()
             ->where('slug', $slug)
             ->firstOrFail();
 
         $product = $model->toViewArray();
 
         $related = Produk::query()
-            ->active()
-            ->withStockSummary()
+            ->catalogWithStock()
             ->where('kategori_id', $model->kategori_id)
             ->where('id', '!=', $model->id)
             ->orderBy('id')
@@ -88,8 +85,7 @@ class ShopController extends Controller
         ]);
 
         $product = Produk::query()
-            ->active()
-            ->withStockSummary()
+            ->catalogWithStock()
             ->findOrFail($data['product_id']);
 
         $available = $product->availableStock();
@@ -296,10 +292,7 @@ class ShopController extends Controller
         $validated = [];
         foreach ($submittedQty as $id => $rawQty) {
             $productId = (int) $id;
-            $product = Produk::query()
-                ->active()
-                ->withStockSummary()
-                ->find($productId);
+            $product = Produk::findActiveWithStock($productId);
 
             if (! $product) {
                 return 'Salah satu produk di keranjang sudah tidak tersedia.';

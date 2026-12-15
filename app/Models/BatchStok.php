@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use Carbon\Carbon;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -48,6 +49,30 @@ class BatchStok extends Model
     public function alokasiStok(): HasMany
     {
         return $this->hasMany(AlokasiStokPesanan::class, 'batch_stok_id');
+    }
+
+    public function scopeSellable(Builder $query, ?string $asOfDate = null): Builder
+    {
+        $today = $asOfDate ?? now()->toDateString();
+
+        return $query
+            ->where('sisa', '>', 0)
+            ->whereDate('tanggal_kedaluwarsa', '>', $today);
+    }
+
+    public function scopeExpiringBefore(Builder $query, string $cutoff): Builder
+    {
+        return $query
+            ->where('sisa', '>', 0)
+            ->whereDate('tanggal_kedaluwarsa', '<', $cutoff)
+            ->orderedFefo();
+    }
+
+    public function scopeOrderedFefo(Builder $query): Builder
+    {
+        return $query
+            ->orderBy('tanggal_kedaluwarsa')
+            ->orderBy('id');
     }
 
     public static function recordStockIn(

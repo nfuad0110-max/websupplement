@@ -62,10 +62,8 @@ class FefoStockService
 
         $batches = BatchStok::query()
             ->where('produk_id', $detail->produk_id)
-            ->where('sisa', '>', 0)
-            ->whereDate('tanggal_kedaluwarsa', '>', $today)
-            ->orderBy('tanggal_kedaluwarsa', 'asc')
-            ->orderBy('id', 'asc')
+            ->sellable($today)
+            ->orderedFefo()
             ->lockForUpdate()
             ->get();
 

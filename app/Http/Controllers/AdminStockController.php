@@ -17,16 +17,14 @@ class AdminStockController extends Controller
 
         $batches = BatchStok::query()
             ->with('produk')
-            ->orderBy('tanggal_kedaluwarsa')
-            ->orderBy('id')
+            ->orderedFefo()
             ->get()
             ->map(fn (BatchStok $b) => $b->toViewArray($prioritizedCodes))
             ->values()
             ->all();
 
         $products = Produk::query()
-            ->active()
-            ->withStockSummary()
+            ->catalogWithStock()
             ->orderBy('nama_produk')
             ->get()
             ->map->toViewArray()

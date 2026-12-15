@@ -14,7 +14,7 @@ class Cart
 
     private static function max(int $id): int
     {
-        $product = Produk::query()->active()->withStockSummary()->find($id);
+        $product = Produk::findActiveWithStock($id);
 
         return $product ? max(0, $product->availableStock()) : 0;
     }
@@ -79,8 +79,7 @@ class Cart
 
         $ids = array_map('intval', array_keys($raw));
         $products = Produk::query()
-            ->active()
-            ->withStockSummary()
+            ->catalogWithStock()
             ->whereIn('id', $ids)
             ->get()
             ->keyBy('id');
